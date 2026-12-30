@@ -98,10 +98,21 @@
         <button id="save">Guardar</button>
       </div>
     </div>
+    <div class="row">
+      <label for="ao12ProfileLabel">Alias local del perfil</label>
+      <input id="ao12ProfileLabel" maxlength="48" type="text" placeholder="mi perfil" />
+      <button id="ao12SaveLabel">Guardar</button>
+    </div>
+    <p id="ao12LabelStatus" role="status" aria-live="polite"></p>
     <div class="actions">
       <button id="connect" class="btn-connect">Conectar</button>
       <button id="disconnect">Desconectar</button>
     </div>
+    <div class="actions" style="margin-top:8px;">
+      <button id="ao12Pause">Pausar Auri</button>
+      <button id="ao12Resume">Reanudar</button>
+    </div>
+    <p id="ao12Activity" role="status" aria-live="polite" style="font-size:12px;margin-top:8px;"></p>
     <div class="row" style="margin-top:10px;margin-bottom:0;">
       <button id="copyAgent" style="flex:1;" title="Copiar instrucciones para el agente al portapapeles">Copiar guía del agente</button>
     </div>

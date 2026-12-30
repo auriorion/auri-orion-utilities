@@ -1,6 +1,6 @@
 # Política de privacidad · Auri–Orion MCP Browser
 
-**Última actualización: 7 de noviembre de 2026.** Publicador y responsable del proyecto: [Auri–Orion](https://github.com/auriorion). Consultas de privacidad: [GitHub Issues](https://github.com/auriorion/auri-orion-utilities/issues) (no adjuntes datos sensibles).
+**Última actualización: 30 de diciembre de 2026.** Publicador y responsable del proyecto: [Auri–Orion](https://github.com/auriorion). Consultas de privacidad: [GitHub Issues](https://github.com/auriorion/auri-orion-utilities/issues) (no adjuntes datos sensibles).
 
 ## Finalidad
 
@@ -20,11 +20,11 @@ El cliente MCP que el usuario conecte puede **reenviar las respuestas a servicio
 
 ## Almacenamiento y conservación
 
-La extensión puede conservar en el almacenamiento local de Chrome el puerto, el estado de conexión y los identificadores de sesión necesarios. El servidor MCP local puede guardar capturas de pantalla en una carpeta del equipo hasta que se eliminen manualmente. El cliente MCP externo puede guardar sus propios registros. La extensión no elimina copias ya transferidas a otros programas.
+La extensión puede conservar en el almacenamiento local de Chrome el puerto, el estado de conexión, un identificador aleatorio persistente por instalación/perfil, un alias local opcional y la preferencia de pausa. El identificador y el alias se transmiten al servidor asociado para seleccionar la conexión; el alias no acredita identidad y no debe contener datos sensibles. Con un agente inscrito compatible, el puente nativo de Windows deposita un desafío limitado en un buzón local para que el agente pueda acreditar el equipo mediante su conexión autenticada existente; no guarda credenciales del agente. El servidor independiente no acredita equipos. El servidor MCP local puede guardar capturas de pantalla en una carpeta del equipo hasta que se eliminen manualmente. El cliente MCP externo puede guardar sus propios registros. La extensión no elimina copias ya transferidas a otros programas.
 
 ## Control, eliminación y seguridad
 
-El usuario puede pulsar **Desconectar**, desinstalar la extensión o eliminar los datos locales del navegador. Para eliminar capturas y registros, debe revisarse también el servidor MCP y los clientes que hayan recibido información. No se garantiza que la desconexión elimine datos previamente enviados.
+El usuario puede pulsar **Pausar Auri** para impedir nuevos envíos y acciones diferidas (una operación ya enviada puede terminar), **Reanudar** para recuperar el control de automatización o **Desconectar**, desinstalar la extensión o eliminar los datos locales del navegador. Para eliminar capturas y registros, debe revisarse también el servidor MCP y los clientes que hayan recibido información. No se garantiza que la desconexión elimine datos previamente enviados.
 
 El servidor local debe permanecer accesible solo desde el equipo, sin publicar su puerto en Internet, la LAN o un proxy. No se deben facilitar sesiones que contengan contraseñas, tokens, documentos privados ni información protegida a agentes sin autorización expresa.
 
