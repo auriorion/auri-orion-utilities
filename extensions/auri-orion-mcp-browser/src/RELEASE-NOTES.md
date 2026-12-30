@@ -1,3 +1,9 @@
+# Auri–Orion MCP Browser 0.6.0-auri.1 — candidato
+
+Código preparado para publicación selectiva; aprobación de Chrome Web Store pendiente. Extensión y paquete 0.6.0: pausa/reanudación persistente; indicador de actividad; alias local opcional por instalación/perfil, no autenticado por sí mismo; puente nativo preparado para una atestación emitida por el servidor AO-12 y retransmitida por el agente inscrito de Windows. Se conservan permisos y nombre del host nativo. Una acción ya enviada puede completar. El servidor independiente permanece legacy 0.5.0 y no acredita equipos/perfiles; no es el broker AO-12. Las pruebas funcionales de Chrome real con el servidor compatible se superaron antes de la promoción. La aprobación y actualización automática de Chrome Web Store requieren verificación independiente.
+
+---
+
 # Browser Session MCP 0.5.0 发布说明 / Release Notes
 
 发布日期 / Released: 2026-09-24

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 const serverFile = fileURLToPath(new URL("../index.js", import.meta.url));
 // Read the version the release actually ships instead of a literal, so a
 // version bump cannot silently desynchronise this assertion.
-const VERSION = JSON.parse(readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8")).version;
+const VERSION = JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8")).version;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(fn, label) {
   const end = Date.now() + 4000;

@@ -4,7 +4,7 @@ Repositorio público de **Auri–Orion** para herramientas y documentación que 
 
 ## Auri–Orion MCP Browser
 
-Extensión Chrome/Edge basada en [Browser Session MCP](https://github.com/ashu0729will/browser-mcp-lab) v0.5.0, con licencia MIT original conservada. Permite que un cliente MCP autorizado utilice una sesión del navegador a través de un **servidor local** instalado por separado.
+Extensión Chrome/Edge basada en [Browser Session MCP](https://github.com/ashu0729will/browser-mcp-lab) v0.5.0 (fork Auri–Orion 0.6.0-auri.1), con licencia MIT original conservada. Permite que un cliente MCP autorizado utilice una sesión del navegador a través de un **servidor local** instalado por separado.
 
 - [Código, instalación y pruebas](extensions/auri-orion-mcp-browser/)
 - [Extensión para Chrome (carpeta descomprimida)](extensions/auri-orion-mcp-browser/src/browser-extension/)
@@ -14,7 +14,7 @@ Extensión Chrome/Edge basada en [Browser Session MCP](https://github.com/ashu07
 
 **Conexión por defecto en Chrome:** `127.0.0.1:9777`. El servidor independiente del fork puede utilizar `9778`, configurando expresamente el mismo puerto en el popup. El repositorio de código **no sustituye** a la instalación del servidor MCP local.
 
-**Estado:** fuentes distribuidas públicamente, pruebas automatizadas y conexión WebSocket verificadas previamente; la aprobación en Chrome Web Store y la validación integral de las herramientas MCP **no están certificadas aquí**.
+**Estado:** versión 0.6.0-auri.1 con pausa/reanudación local, alias opcional y compatibilidad con atestación mediante un agente inscrito. El servidor independiente permanece en 0.5.0 y no acredita equipos. Pruebas funcionales en Chrome real con el servidor compatible superadas; la aprobación y actualización automática en Chrome Web Store siguen pendientes de verificación.
 
 ## Auri–Orion ChatGPT Manager
 

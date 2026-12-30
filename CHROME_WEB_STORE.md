@@ -19,9 +19,9 @@ Este documento describe la distribución de **Auri–Orion MCP Browser**, no cer
 
 - `tabs`: identificar pestañas y contexto de navegación solicitado.
 - `scripting` y `<all_urls>`: leer e interactuar con el DOM de las páginas autorizadas por el usuario.
-- `storage`: guardar opciones de conexión local.
+- `storage`: guardar opciones de conexión local, identificador de instalación/perfil, alias opcional y estado de pausa.
 - `alarms`: control de estado y reintentos de conexión.
-- `nativeMessaging`: comunicación opcional con el servidor local mediante host nativo.
+- `nativeMessaging`: comunicación opcional con el servidor local mediante host nativo; con un agente inscrito compatible permite acreditar el equipo sin guardar una credencial del agente en la extensión.
 - Conexión `ws://127.0.0.1:*`: canal WebSocket a una aplicación del equipo del usuario, no un servidor de recopilación de datos del editor.
 
 **Uso único:** conectar el navegador con un cliente MCP elegido por el usuario para automatización solicitada por él. No se incluye análisis de comportamiento, monetización publicitaria ni venta de datos.
@@ -35,4 +35,4 @@ Este documento describe la distribución de **Auri–Orion MCP Browser**, no cer
 5. Subir ZIP a la consola, completar las declaraciones de privacidad y seguridad, elegir acceso restringido, y comprobar el estado de revisión.
 6. Instalar la versión de la tienda en un perfil de Chrome de prueba y validar las actualizaciones con una versión posterior.
 
-**Estado inicial:** código preparado para publicación; subida, aprobación y actualización automática por Chrome Web Store pendientes de evidencia.
+**Versión 0.6.0-auri.1:** conservar la ficha existente y su identificador, sin cambiar permisos ni crear una ficha nueva. Revisar las declaraciones de datos para el identificador de instalación/perfil, alias opcional y atestación del equipo. La aprobación y actualización automática siguen pendientes de evidencia.

@@ -704,8 +704,8 @@ function createHarness({ store = {}, nativeHostMissing = false, cspBlock = {} } 
   check("CSP does not widen to every ws host", !/(^|[\s;])ws:([\s;]|$)/.test(csp));
 
   check(
-    "manifest, root package and server package share a version",
-    MANIFEST.version === ROOT_PACKAGE.version && MANIFEST.version === SERVER_PACKAGE.version,
+    "manifest and release package share a version; standalone legacy server remains independently versioned",
+    MANIFEST.version === ROOT_PACKAGE.version && SERVER_PACKAGE.version === "0.5.0",
   );
   check("root package renamed", ROOT_PACKAGE.name === "auri-orion-mcp-browser");
   check("server package renamed", SERVER_PACKAGE.name === "browser-session-mcp-server");

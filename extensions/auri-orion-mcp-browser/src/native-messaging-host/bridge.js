@@ -4,6 +4,55 @@
 // BSM_WS_URL only sets the initial server URL — the extension's `configure`
 // frame stays authoritative, so the popup port keeps working.
 
+import fs from "node:fs";
+import path from "node:path";
+
+let localClientId = null;
+const safeId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+function recordLocalChallenge(msg) {
+  // Native host has no agent secret and never receives one. Only the existing
+  // enrolled Windows agent can submit this proof using its existing HTTPS auth.
+  if (process.platform !== "win32" || msg.clientId !== localClientId || !safeId(msg.clientId) ||
+      !safeId(msg.connectionEpoch) || typeof msg.nonce !== "string" || !/^[a-f0-9]{64}$/.test(msg.nonce))
+    return;
+  const root = process.env.LOCALAPPDATA;
+  if (!root || !path.isAbsolute(root)) return;
+  try {
+    let dir = root;
+    for (const component of ["AuriOrionNode", "browser-attestation"]) {
+      dir = path.join(dir, component);
+      try { fs.mkdirSync(dir); }
+      catch (error) { if (error?.code !== "EEXIST") throw error; }
+      // A sibling native process may have just created it. Always verify the
+      // resulting path; an existing symlink or non-directory is not accepted.
+      const st = fs.lstatSync(dir);
+      if (!st.isDirectory() || st.isSymbolicLink()) return;
+    }
+    const now = Date.now();
+    const names = fs.readdirSync(dir).filter(n => /^ao12-[a-f0-9]{64}\.json$/.test(n));
+    let live = 0;
+    for (const name of names) {
+      const file = path.join(dir, name);
+      try {
+        const st = fs.lstatSync(file);
+        if (!st.isFile() || st.isSymbolicLink()) continue;
+        if (now - st.mtimeMs > 120000) fs.unlinkSync(file);
+        else live++;
+      } catch (error) {
+        // Another native process may remove this entry after enumeration.
+        // Ignore only a vanished entry; other errors still fail closed.
+        if (error?.code !== "ENOENT") throw error;
+      }
+    }
+    if (live >= 16) return;
+    fs.writeFileSync(path.join(dir, "ao12-" + msg.nonce + ".json"),
+      JSON.stringify({ clientId:msg.clientId, connectionEpoch:msg.connectionEpoch, nonce:msg.nonce }),
+      { flag:"wx", mode:0o600 });
+  } catch {
+    // No challenge/credential in logs. Absence of proof leaves route unverified.
+  }
+}
+
 const ENV_WS_URL = process.env.BSM_WS_URL || process.env.BML_WS_URL;
 const MAX_QUEUE_SIZE = 50;
 const MAX_FRAME_BYTES = 64 * 1024 * 1024;
@@ -83,6 +132,7 @@ function handleBrowserMessage(msg) {
     }
     return; // bridge control frames are never forwarded to the MCP server
   }
+  if (msg?.type === "hello" && safeId(msg.clientId)) localClientId = msg.clientId;
   if (!wsSend(msg)) enqueue(msg);
 }
 
@@ -143,6 +193,7 @@ function connectWs() {
     } catch {
       return;
     }
+    if (msg?.type === "ao12_challenge") { recordLocalChallenge(msg); return; }
     sendToBrowser(msg);
   });
   socket.addEventListener("close", () => {

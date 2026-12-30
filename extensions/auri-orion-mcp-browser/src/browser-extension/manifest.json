@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Auri–Orion MCP Browser",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Conecta la sesión del navegador a agentes MCP autorizados mediante el servidor local Auri–Orion. Compatible con Browser Session MCP.",
   "author": "Auri–Orion / Norale Milenio (fork MIT; ver LICENSE y documentación)",
   "permissions": [
@@ -44,5 +44,5 @@
       }
     }
   },
-  "version_name": "0.5.0-auri.2"
+  "version_name": "0.6.0-auri.1"
 }

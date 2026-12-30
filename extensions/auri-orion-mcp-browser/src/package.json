@@ -1,6 +1,6 @@
 {
   "name": "auri-orion-mcp-browser",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Fork compatible de Browser Session MCP para Auri–Orion, con servidor local, extensión MV3 y puente nativo.",
   "type": "commonjs",
@@ -11,7 +11,7 @@
     "start": "node mcp-server/index.js",
     "server": "node mcp-server/index.js",
     "doctor": "node mcp-server/index.js --doctor",
-    "test": "node mcp-server/tests/server.test.js && node mcp-server/tests/bridge.test.js && node mcp-server/tests/disconnect.test.js && node mcp-server/tests/connections.test.js && node mcp-server/tests/late-response.test.js && node mcp-server/tests/extension-transport.test.js && node --test mcp-server/tests/doctor.test.js mcp-server/tests/limits.test.js tools/tests/packaging.test.js && node --test tests/auri-compat.test.js",
+    "test": "node mcp-server/tests/server.test.js && node mcp-server/tests/bridge.test.js && node mcp-server/tests/disconnect.test.js && node mcp-server/tests/connections.test.js && node mcp-server/tests/late-response.test.js && node mcp-server/tests/extension-transport.test.js && node --test mcp-server/tests/doctor.test.js mcp-server/tests/limits.test.js tools/tests/packaging.test.js && node --test tests/auri-compat.test.js && npm run test:ao12",
     "test:server": "node mcp-server/tests/server.test.js",
     "test:bridge": "node mcp-server/tests/bridge.test.js",
     "test:transport": "node mcp-server/tests/extension-transport.test.js",
@@ -24,7 +24,8 @@
     "install:native-host": "node native-messaging-host/install.js",
     "package:store": "node tools/package-extension.js",
     "package:source": "node tools/package-source.js",
-    "lint:firefox": "npx --yes web-ext lint --source-dir browser-extension"
+    "lint:firefox": "npx --yes web-ext lint --source-dir browser-extension",
+    "test:ao12": "node --test tests/ao12-local-pause.test.mjs tests/ao12-native-mailbox.test.mjs"
   },
   "license": "MIT"
 }

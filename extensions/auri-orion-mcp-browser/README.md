@@ -2,6 +2,10 @@
 
 Extensión Chrome/Edge/Firefox y servidor MCP local **funcionalmente compatibles** con [Browser Session MCP](https://github.com/ashu0729will/browser-mcp-lab) v0.5.0 (licencia MIT). Se conserva el protocolo y el conjunto de herramientas, sin modificar ni desinstalar el proyecto original usado en Manos y Ojos. Compatible no significa probado en vuestra sesión: el estado de las pruebas se consulta en el workflow de GitHub y en `docs/QA.md`.
 
+## Versión 0.6.0-auri.1
+
+Pausa y reanudación local persistentes, indicador de actividad, alias opcional por instalación/perfil y compatibilidad con atestación mediante un agente inscrito. El alias no autentica por sí mismo. La pausa evita nuevos envíos; una operación ya enviada puede terminar. El servidor independiente conserva el protocolo legacy y no acredita equipos. Los equipos desconectados no son requisito para usar otros equipos disponibles.
+
 ## Estructura
 
 - `src/`: **código fuente** y pruebas originales de la versión 0.5.0, con cambios mínimos identificados en `docs/INGENIERIA_INVERSA.md`.

@@ -17,6 +17,25 @@ let ws = null;
 let nmPort = null;
 let nativeReady = false;
 let disabled = false;
+let paused = false;
+let pendingPauseIntent = null;
+let pauseEpoch = 0;
+let pausePersistence = Promise.resolve();
+let pauseStorageState = "saved";
+let pauseFallback = false;
+// A session marker survives MV3 worker suspension/restart, but not a full
+// browser restart. Never report a durable pause if local storage failed.
+const pauseRecovery = (async () => {
+  try {
+    const st = await chrome.storage.session?.get(["ao12PauseFallback"]);
+    pauseFallback = Boolean(st?.ao12PauseFallback);
+    if (pauseFallback && pendingPauseIntent === null) {
+      paused = pendingPauseIntent = true;
+      pauseStorageState = "unavailable";
+    }
+  } catch { /* local storage remains authoritative when session is unavailable */ }
+})();
+let activeRequests = 0;
 let userDisabled = null; // In-memory intent wins over an in-flight storage read/write.
 let transportGeneration = 0;
 let startingGeneration = null;
@@ -25,9 +44,12 @@ let reconnectTimer = null;
 let probeState = null;
 let nativeAttempted = false;
 let clientId;
+let profileLabel = "";
+const validProfileLabel = value => typeof value === "string" && /^[A-Za-z0-9 _.-]{0,48}$/.test(value);
 const browserName = /Firefox\//.test(navigator.userAgent) ? "Firefox" : /Edg\//.test(navigator.userAgent) ? "Edge" : "Chrome/Chromium";
-const identityReady = chrome.storage.local.get(["clientId"]).then(async (st) => {
+const identityReady = chrome.storage.local.get(["clientId", "ao12ProfileLabel"]).then(async (st) => {
   clientId = st.clientId || crypto.randomUUID();
+  if (validProfileLabel(st.ao12ProfileLabel)) profileLabel = st.ao12ProfileLabel;
   if (!st.clientId) await chrome.storage.local.set({ clientId });
 });
 
@@ -36,7 +58,8 @@ const identityReady = chrome.storage.local.get(["clientId"]).then(async (st) => 
 // ---------------------------------------------------------------------------
 
 async function loadSettings() {
-  const st = await chrome.storage.local.get(["port", "disabled"]);
+  await pauseRecovery;
+  const st = await chrome.storage.local.get(["port", "disabled", "ao12Paused"]);
   const savedPort = Number(st.port);
   return {
     port:
@@ -44,6 +67,7 @@ async function loadSettings() {
         ? savedPort
         : DEFAULT_PORT,
     disabled: userDisabled ?? Boolean(st.disabled),
+    paused: pendingPauseIntent ?? Boolean(st.ao12Paused),
   };
 }
 
@@ -51,7 +75,7 @@ function helloFrame(transport) {
   return {
     type: "hello",
     name: "browser-session-mcp-extension",
-    clientId, browser: browserName, transport,
+    clientId, browser: browserName, transport, profileLabel,
     version: chrome.runtime.getManifest().version,
   };
 }
@@ -72,8 +96,8 @@ function transportPhase() {
 
 function updateBadge() {
   const transport = activeTransport();
-  chrome.action.setBadgeText({ text: transport === "native" ? "N" : transport ? "WS" : "" });
-  chrome.action.setBadgeBackgroundColor({ color: "#16a34a" });
+  chrome.action.setBadgeText({ text: pauseStorageState === "unavailable" ? "!" : paused ? "II" : activeRequests ? "RUN" : transport === "native" ? "N" : transport ? "WS" : "" });
+  chrome.action.setBadgeBackgroundColor({ color: paused ? "#b45309" : activeRequests ? "#2563eb" : "#16a34a" });
 }
 
 function clearNativeConnectTimer() {
@@ -169,15 +193,27 @@ function probeTransport(kind, source, sendPing, onTimeout) {
   }, PROBE_TIMEOUT_MS);
 }
 
-function route(msg, reply) {
+function route(msg, reply, isCurrent) {
   if (msg?.type === "ping" || msg?.type === "pong") {
     if (msg.type === "ping") reply({ type: "pong" });
     return;
   }
   if (msg?.id === undefined || typeof msg?.tool !== "string") return;
-  execute(msg.tool, msg.params ?? {})
+  const epoch = pauseEpoch;
+  const guard = () => {
+    if (paused || epoch !== pauseEpoch || disabled || !isCurrent())
+      throw new Error("AO12_LOCAL_STOP: request stopped; observe before retrying any action already dispatched");
+  };
+  try { guard(); } catch (err) {
+    reply({ id: msg.id, ok: false, error: err.message });
+    return;
+  }
+  activeRequests += 1;
+  updateBadge();
+  execute(msg.tool, msg.params ?? {}, guard)
     .then((result) => reply({ id: msg.id, ok: true, result }))
-    .catch((err) => reply({ id: msg.id, ok: false, error: String(err?.message ?? err) }));
+    .catch((err) => reply({ id: msg.id, ok: false, error: String(err?.message ?? err) }))
+    .finally(() => { activeRequests -= 1; updateBadge(); });
 }
 
 function scheduleReconnect(generation) {
@@ -217,7 +253,8 @@ function openWebSocket(port, generation) {
       return;
     }
     markActivity("websocket", socket);
-    route(msg, (obj) => replyToCaller(generation, "websocket", socket, obj));
+    route(msg, (obj) => replyToCaller(generation, "websocket", socket, obj),
+      () => generation === transportGeneration && ws === socket && socket.readyState === 1);
   };
   socket.onclose = () => {
     if (generation !== transportGeneration || ws !== socket) return;
@@ -273,7 +310,8 @@ function openNative(port, generation) {
     nativeReady = true;
     markActivity("native", localPort);
     updateBadge();
-    route(msg, (obj) => replyToCaller(generation, "native", localPort, obj));
+    route(msg, (obj) => replyToCaller(generation, "native", localPort, obj),
+      () => generation === transportGeneration && nmPort === localPort && nativeReady);
   });
   localPort.onDisconnect.addListener(() => {
     const reason = chrome.runtime.lastError?.message ?? "native host disconnected";
@@ -302,6 +340,8 @@ async function startTransport() {
     const settings = await loadSettings();
     if (generation !== transportGeneration) return;
     disabled = settings.disabled;
+    paused = pendingPauseIntent ?? settings.paused;
+    updateBadge();
     if (disabled) {
       if (nmPort || ws) stopTransports();
       return;
@@ -379,12 +419,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const settings = await loadSettings();
       const transport = activeTransport();
       sendResponse({
-        browser: browserName, clientId,
+        browser: browserName, clientId, profileLabel,
         connected: Boolean(transport),
         connecting: !disabled && transportPhase() === "connecting",
         transport,
         port: settings.port,
         disabled: userDisabled ?? settings.disabled,
+        paused: pendingPauseIntent ?? settings.paused, activeRequests, pauseStorageState,
       });
     } else if (msg?.type === "connect") {
       stopTransports();
@@ -395,6 +436,62 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (generation !== transportGeneration) return sendResponse({ ok: false });
       await startTransport();
       sendResponse({ ok: true });
+    } else if (msg?.type === "ao12SetProfileLabel") {
+      if (_sender?.id !== chrome.runtime.id || _sender?.tab || !validProfileLabel(msg.label))
+        return sendResponse({ ok: false, error: "LOCAL_LABEL_INVALID" });
+      await identityReady;
+      try {
+        await chrome.storage.local.set({ ao12ProfileLabel: msg.label });
+        profileLabel = msg.label;
+        sendResponse({ ok: true, profileLabel });
+      } catch {
+        sendResponse({ ok: false, error: "LABEL_STORAGE_UNAVAILABLE" });
+      }
+    } else if (msg?.type === "ao12Pause" || msg?.type === "ao12Resume") {
+      // Only a local extension message can pause/resume, not a remote MCP tool.
+      if (_sender?.id !== chrome.runtime.id || _sender?.tab)
+        return sendResponse({ ok: false, error: "LOCAL_CONTROL_REQUIRED" });
+      const intent = msg.type === "ao12Pause";
+      // A resume must not enable execution before durable storage succeeds.
+      paused = pendingPauseIntent = true;
+      const epoch = ++pauseEpoch;
+      pauseStorageState = "pending";
+      updateBadge();
+      const persist = async () => {
+        await pauseRecovery;
+        try {
+          await chrome.storage.local.set({ ao12Paused: intent });
+          if (pauseFallback) {
+            await chrome.storage.session.set({ ao12PauseFallback: false });
+            pauseFallback = false;
+          }
+        } catch (error) {
+          // Best effort: keep the pause across worker wake-ups even if local
+          // writes fail. Full browser restart still requires local storage.
+          try {
+            await chrome.storage.session?.set({ ao12PauseFallback: true });
+            pauseFallback = Boolean(chrome.storage.session);
+          } catch { /* in-memory stop remains in force */ }
+          throw error;
+        }
+      };
+      pausePersistence = pausePersistence.catch(() => {}).then(persist);
+      try {
+        await pausePersistence;
+        if (epoch === pauseEpoch) {
+          paused = pendingPauseIntent = intent;
+          pauseStorageState = "saved";
+          updateBadge();
+        }
+        sendResponse({ ok: true, paused, activeRequests, pauseStorageState });
+      } catch {
+        if (epoch === pauseEpoch) {
+          paused = pendingPauseIntent = true;
+          pauseStorageState = "unavailable";
+          updateBadge();
+        }
+        sendResponse({ ok: false, error: "PAUSE_STORAGE_UNAVAILABLE", paused, pauseStorageState });
+      }
     } else if (msg?.type === "disconnect") {
       userDisabled = disabled = true;
       stopTransports();
@@ -441,11 +538,13 @@ async function resolveTab(params) {
   return tab;
 }
 
-async function runInPage(tabId, func, args = [], options = {}) {
+async function runInPage(guard, tabId, func, args = [], options = {}) {
   // chrome.scripting rejects an `undefined` anywhere in args ("Value is
   // unserializable") while Firefox's structured clone tolerated it, so normalize
   // once here instead of trusting every caller.
   const safeArgs = args.map((value) => (value === undefined ? null : value));
+  // Every injection, including observation helpers, checks the request epoch.
+  guard();
   const [res] = await chrome.scripting.executeScript({
     target: { tabId },
     func,
@@ -527,19 +626,26 @@ function sigHash(sig) {
   return (h >>> 0).toString(36);
 }
 
-async function pageSigOrNull(tabId) {
+async function pageSigOrNull(tabId, guard) {
+  guard();
+  let sig;
   try {
-    return await runInPage(tabId, pageSig);
+    sig = await runInPage(guard, tabId, pageSig);
   } catch {
+    // An unreadable page may return null, but pause/transport invalidation
+    // must not be swallowed as an ordinary injection failure.
+    guard();
     return null;
   }
+  guard();
+  return sig;
 }
 
 // Returns the "before" signature for effect classification. With an
 // expectRevision the same read doubles as the freshness check — a mismatch or
 // an unreadable page refuses the action instead of running it blind.
-async function checkFreshness(tab, expectRevision) {
-  const sig = await pageSigOrNull(tab.id);
+async function checkFreshness(tab, expectRevision, guard) {
+  const sig = await pageSigOrNull(tab.id, guard);
   if (expectRevision === undefined) return sig;
   const current = sig ? `${tab.id}:${sigHash(sig)}` : null;
   if (current !== expectRevision) {
@@ -554,7 +660,8 @@ async function checkFreshness(tab, expectRevision) {
 // Classifies what an action did by comparing page signatures around it.
 // "unknown" means the post-action read failed — most often because the click
 // navigated and destroyed the injection context, so a tab URL check comes first.
-async function classifyEffect(tab, before, after, fallback) {
+async function classifyEffect(tab, before, after, fallback, guard) {
+  guard();
   if (before && after) {
     if (after.u !== before.u) return "navigation";
     return sigHash(after) !== sigHash(before) ? "dom_changed" : fallback;
@@ -1027,7 +1134,8 @@ async function restoreTabIfUnchanged(windowId, capturedTabId, previousTabId) {
   }
 }
 
-async function captureTabPngUnlocked(tab) {
+async function captureTabPngUnlocked(tab, guard) {
+  guard();
   const canCaptureVisible = typeof chrome.tabs.captureVisibleTab === "function";
 
   // Firefox exposes captureTab, which can capture a specific background tab.
@@ -1051,6 +1159,7 @@ async function captureTabPngUnlocked(tab) {
   let activated = false;
   try {
     if (originalActiveId !== tab.id) {
+      guard();
       await chrome.tabs.update(tab.id, { active: true });
       activated = true;
       await new Promise((resolve) => setTimeout(resolve, 80));
@@ -1064,6 +1173,7 @@ async function captureTabPngUnlocked(tab) {
       let dataUrl;
       let verified = false;
       try {
+        guard();
         dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
       } finally {
         verified = (await activeTabInWindow(tab.windowId))?.id === tab.id;
@@ -1077,22 +1187,25 @@ async function captureTabPngUnlocked(tab) {
   }
 }
 
-function captureTabPng(tab) {
+function captureTabPng(tab, guard) {
   const run = screenshotTail.then(
-    () => captureTabPngUnlocked(tab),
-    () => captureTabPngUnlocked(tab),
+    () => captureTabPngUnlocked(tab, guard),
+    () => captureTabPngUnlocked(tab, guard),
   );
   screenshotTail = run.catch(() => {});
   return run;
 }
 
-async function execute(tool, params) {
+async function execute(tool, params, guard) {
+  guard();
+  const run = (...args) => runInPage(guard, ...args);
   switch (tool) {
     case "navigate": {
       if (!params.url) throw new Error("INVALID_PARAMS: navigate requires url");
       // newTab keeps the user's current tab untouched; tabs the agent opens are
       // marked origin "agent" so tabs_list can tell them apart from user tabs.
       if (params.newTab) {
+        guard();
         const created = await chrome.tabs.create({ url: params.url });
         await markAgentTab(created.id);
         if (params.waitForLoad) {
@@ -1101,6 +1214,7 @@ async function execute(tool, params) {
         return { tabId: created.id, opened: true, url: params.url, effect: "navigation" };
       }
       const tab = await resolveTab(params);
+      guard();
       await chrome.tabs.update(tab.id, { url: params.url });
       // Respond fast: Firefox's suspendable socket can drop a slow response.
       // Callers poll `snapshot` / `evaluate` to confirm the load.
@@ -1113,7 +1227,7 @@ async function execute(tool, params) {
       const max = Number.isFinite(requested)
         ? Math.min(500, Math.max(1, Math.trunc(requested)))
         : 80;
-      const result = await runInPage(tab.id, pageSnapshot, [max]);
+      const result = await run(tab.id, pageSnapshot, [max]);
       // The signature travels inside the snapshot result so the revision is
       // atomic with the element enumeration; it is internal, not page data.
       const sig = result?.sig;
@@ -1126,80 +1240,80 @@ async function execute(tool, params) {
     case "click": {
       if (!params.ref) throw new Error("INVALID_PARAMS: click requires ref");
       const tab = await resolveTab(params);
-      const before = await checkFreshness(tab, params.expectRevision);
+      const before = await checkFreshness(tab, params.expectRevision, guard);
       if (params.force) {
-        const forced = await runInPage(tab.id, pageForceClick, [params.ref], { world: "MAIN" });
+        const forced = await run(tab.id, pageForceClick, [params.ref], { world: "MAIN" });
         if (!forced?.ok) throw new Error(forced?.reason ?? "ACTION_FAILED: force click failed");
-        const after = await pageSigOrNull(tab.id);
-        return { ...forced, effect: await classifyEffect(tab, before, after, "no_visible_change") };
+        const after = await pageSigOrNull(tab.id, guard);
+        return { ...forced, effect: await classifyEffect(tab, before, after, "no_visible_change", guard) };
       }
       if (params.humanMode !== false) {
-        const startRes = await runInPage(tab.id, pageCursorStart, [
+        const startRes = await run(tab.id, pageCursorStart, [
           params.ref,
           450 + Math.floor(Math.random() * 350),
         ]);
         if (startRes?.error) throw new Error(startRes.error);
         const deadline = Date.now() + 3000;
         for (;;) {
-          const st = await runInPage(tab.id, pageCursorDone, []);
+          const st = await run(tab.id, pageCursorDone, []);
           if (st?.done || Date.now() > deadline) break;
           await new Promise((r) => setTimeout(r, 70));
         }
       }
-      const clicked = await runInPage(tab.id, pageClick, [params.ref]);
-      const after = await pageSigOrNull(tab.id);
-      return { ...clicked, effect: await classifyEffect(tab, before, after, "no_visible_change") };
+      const clicked = await run(tab.id, pageClick, [params.ref]);
+      const after = await pageSigOrNull(tab.id, guard);
+      return { ...clicked, effect: await classifyEffect(tab, before, after, "no_visible_change", guard) };
     }
     case "type": {
       if (!params.ref || typeof params.text !== "string") {
         throw new Error("INVALID_PARAMS: type requires ref and text");
       }
       const tab = await resolveTab(params);
-      const before = await checkFreshness(tab, params.expectRevision);
+      const before = await checkFreshness(tab, params.expectRevision, guard);
       if (params.humanMode !== false) {
-        const startRes = await runInPage(tab.id, pageCursorStart, [
+        const startRes = await run(tab.id, pageCursorStart, [
           params.ref,
           450 + Math.floor(Math.random() * 350),
         ]);
         if (startRes?.error) throw new Error(startRes.error);
         const deadline = Date.now() + 3000;
         for (;;) {
-          const st = await runInPage(tab.id, pageCursorDone, []);
+          const st = await run(tab.id, pageCursorDone, []);
           if (st?.done || Date.now() > deadline) break;
           await new Promise((r) => setTimeout(r, 70));
         }
       }
       // Trusted path first, synthetic fallback second.
-      const trusted = await runInPage(
+      const trusted = await run(
         tab.id,
         pageTypeTrusted,
         [params.ref, params.text, params.clear !== false],
         { world: "MAIN" },
       );
-      const after = await pageSigOrNull(tab.id);
-      const effect = await classifyEffect(tab, before, after, "input_dispatched");
+      const after = await pageSigOrNull(tab.id, guard);
+      const effect = await classifyEffect(tab, before, after, "input_dispatched", guard);
       if (trusted?.ok) {
         return { typed: params.ref, length: params.text.length, via: trusted.via, effect };
       }
-      const fallback = await runInPage(tab.id, pageType, [
+      const fallback = await run(tab.id, pageType, [
         params.ref,
         params.text,
         params.clear !== false,
       ]);
-      const afterFallback = await pageSigOrNull(tab.id);
+      const afterFallback = await pageSigOrNull(tab.id, guard);
       return {
         ...fallback,
         trustedPath: trusted?.reason ?? "unavailable",
-        effect: await classifyEffect(tab, before, afterFallback ?? after, "input_dispatched"),
+        effect: await classifyEffect(tab, before, afterFallback ?? after, "input_dispatched", guard),
       };
     }
     case "press_key": {
       if (!params.key) throw new Error("INVALID_PARAMS: press_key requires key");
       const tab = await resolveTab(params);
-      const before = await checkFreshness(tab, params.expectRevision);
-      const pressed = await runInPage(tab.id, pagePressKey, [params.key]);
-      const after = await pageSigOrNull(tab.id);
-      return { ...pressed, effect: await classifyEffect(tab, before, after, "input_dispatched") };
+      const before = await checkFreshness(tab, params.expectRevision, guard);
+      const pressed = await run(tab.id, pagePressKey, [params.key]);
+      const after = await pageSigOrNull(tab.id, guard);
+      return { ...pressed, effect: await classifyEffect(tab, before, after, "input_dispatched", guard) };
     }
     case "evaluate": {
       if (typeof params.expression !== "string") throw new Error("INVALID_PARAMS: evaluate requires expression");
@@ -1210,7 +1324,7 @@ async function execute(tool, params) {
       // injection never ran, which Chromium reports as a bare `null`.
       const attempt = async (world) => {
         const env = world ? { world: "MAIN" } : {};
-        const raw = await runInPage(tab.id, pageEvaluate, [params.expression], env);
+        const raw = await run(tab.id, pageEvaluate, [params.expression], env);
         if (!raw || typeof raw !== "object" || typeof raw.ok !== "boolean") {
           throw new Error("EVALUATE_INJECTION_FAILED: no result envelope; execution outcome unknown. Do not automatically retry; use snapshot or read.");
         }
@@ -1246,21 +1360,21 @@ async function execute(tool, params) {
     case "read": {
       if (!params.ref) throw new Error("INVALID_PARAMS: read requires ref");
       const tab = await resolveTab(params);
-      const result = await runInPage(tab.id, pageRead, [params.ref]);
+      const result = await run(tab.id, pageRead, [params.ref]);
       if (!result?.found) throw new Error(`ELEMENT_NOT_FOUND: No element matches: ${params.ref}`);
       return result;
     }
     case "screenshot": {
       const tab = await resolveTab(params);
-      const dataUrl = await captureTabPng(tab);
+      const dataUrl = await captureTabPng(tab, guard);
       return { dataUrl, tabId: tab.id };
     }
     case "scroll": {
       const tab = await resolveTab(params);
       // pageScroll reports its own effect, so the signature read is only worth
       // an injection when the caller actually asked for a freshness check.
-      if (params.expectRevision !== undefined) await checkFreshness(tab, params.expectRevision);
-      return await runInPage(tab.id, pageScroll, [params.x, params.y]);
+      if (params.expectRevision !== undefined) await checkFreshness(tab, params.expectRevision, guard);
+      return await run(tab.id, pageScroll, [params.x, params.y]);
     }
     case "tabs_list": {
       const tabs = await chrome.tabs.query({});
@@ -1285,8 +1399,9 @@ async function execute(tool, params) {
     }
     case "tab_select": {
       if (!Number.isInteger(params.tabId)) throw new Error("INVALID_PARAMS: tab_select requires an integer tabId");
+      guard();
       const tab = await chrome.tabs.update(params.tabId, { active: true });
-      if (tab?.windowId !== undefined) await chrome.windows.update(tab.windowId, { focused: true });
+      if (tab?.windowId !== undefined) { guard(); await chrome.windows.update(tab.windowId, { focused: true }); }
       return { selected: params.tabId };
     }
     case "wait": {
